@@ -1221,11 +1221,18 @@ JS;
 
  /**
   * Creates the HTML for the simple version of the pager.
-  * @param array $options Report options array.
-  * @param array $sortAndPageUrlParams Current parameters for the page and sort order.
-  * @param array $response Response from the call to reporting services, which we are paginating.
-  * @param string $pagLinkUrl The basic URL used to construct page reload links in the pager.
-  * @return string The HTML for the simple paginator.
+
+  * @param array $options
+  *   Report options array.
+  * @param array $sortAndPageUrlParams
+  *   Current parameters for the page and sort order.
+  * @param array $response
+  *   Response from the call to reporting services, which we are paginating.
+  * @param string $pagLinkUrl
+  *   The basic URL used to construct page reload links in the pager.
+  *
+  * @return string
+  *.  The HTML for the simple paginator.
   */
   private static function simplePager($options, $sortAndPageUrlParams, $response, $pagLinkUrl) {
     // Skip pager if all records fit on one page, or if doing AJAX initial population as JS will add pager
@@ -1236,75 +1243,92 @@ JS;
     else {
       $r = '';
       // If not on first page, we can go back.
-      if ($sortAndPageUrlParams['page']['value']>0) {
-        $prev = max(0, $sortAndPageUrlParams['page']['value']-1);
+      if ($sortAndPageUrlParams['page']['value'] > 0) {
+        $prev = max(0, $sortAndPageUrlParams['page']['value'] - 1);
         $pagingHref = self::getGridNavHref($pagLinkUrl . $sortAndPageUrlParams['page']['name'] . "=$prev", $options['ajaxLinksOnly']);
-        $r .= "<a class=\"pag-prev pager-button\"$pagingHref>".lang::get('previous')."</a> \n";
-      } else
-        $r .= "<span class=\"pag-prev ui-state-disabled pager-button\">".lang::get('previous')."</span> \n";
-      // if the service call returned more records than we are displaying (because we asked for 1 more), then we can go forward
-      if (count($response['records'])>$options['itemsPerPage']) {
+        $r .= "<a class=\"pag-prev pager-button\"$pagingHref>" . lang::get('previous') . "</a> \n";
+      }
+      else {
+        $r .= "<span class=\"pag-prev ui-state-disabled pager-button\"  aria-disabled=\"true\">" . lang::get('previous') . "</span> \n";
+      }
+      // If the service call returned more records than we are displaying
+      // (because we asked for 1 more), then we can go forward.
+      if (count($response['records']) > $options['itemsPerPage']) {
         $next = $sortAndPageUrlParams['page']['value'] + 1;
         $pagingHref = self::getGridNavHref($pagLinkUrl . $sortAndPageUrlParams['page']['name'] . "=$next", $options['ajaxLinksOnly']);
-        $r .= "<a class=\"pag-next pager-button\"$pagingHref>".lang::get('next')." &#187</a> \n";
-      } else
-        $r .= "<span class=\"pag-next ui-state-disabled pager-button\">".lang::get('next')."</span> \n";
+        $r .= "<a class=\"pag-next pager-button\"$pagingHref>". lang::get('next') . " &#187</a> \n";
+      }
+      else {
+        $r .= "<span class=\"pag-next ui-state-disabled pager-button\" aria-disabled=\"true\">" . lang::get('next') . "</span> \n";
+      }
       return $r;
     }
   }
 
  /**
   * Creates the HTML for the advanced version of the pager.
-  * @param array $options Report options array.
-  * @param array $sortAndPageUrlParams Current parameters for the page and sort order.
-  * @param array $response Response from the call to reporting services, which we are paginating.
-  * @param string $pagLinkUrl The basic URL used to construct page reload links in the pager.
-  * @return string The HTML for the advanced paginator.
+  *
+  * @param array $options
+  *   Report options array.
+  * @param array $sortAndPageUrlParams
+  *   Current parameters for the page and sort order.
+  * @param array $response
+  *   Response from the call to reporting services, which we are paginating.
+  * @param string $pagLinkUrl
+  *   The basic URL used to construct page reload links in the pager.
+  *
+  * @return string
+  *   The HTML for the advanced paginator.
   */
   private static function advancedPager($options, $sortAndPageUrlParams, $response, $pagLinkUrl) {
     global $indicia_templates;
     $replacements = [];
-    // build a link URL to an unspecified page
+    // Build a link URL to an unspecified page.
     $pagLinkUrl .= $sortAndPageUrlParams['page']['name'];
     // If not on first page, we can include previous link.
-    if ($sortAndPageUrlParams['page']['value']>0) {
-      $prev = max(0, $sortAndPageUrlParams['page']['value']-1);
-      $replacements['prev'] = "<a class=\"pag-prev pager-button\"" . self::getGridNavHref("$pagLinkUrl=$prev", $options['ajaxLinksOnly']) . ">".lang::get('previous')."</a> \n";
-      $replacements['first'] = "<a class=\"pag-first pager-button\"" . self::getGridNavHref("$pagLinkUrl=0", $options['ajaxLinksOnly']) . ">".lang::get('first')."</a> \n";
-    } else {
-      $replacements['prev'] = "<span class=\"pag-prev pager-button ui-state-disabled\">".lang::get('prev')."</span>\n";
-      $replacements['first'] = "<span class=\"pag-first pager-button ui-state-disabled\">".lang::get('first')."</span>\n";
+    if ($sortAndPageUrlParams['page']['value'] > 0) {
+      $prev = max(0, $sortAndPageUrlParams['page']['value'] - 1);
+      $replacements['prev'] = "<a class=\"pag-prev pager-button\"" . self::getGridNavHref("$pagLinkUrl=$prev", $options['ajaxLinksOnly']) . ">" . lang::get('previous') . "</a> \n";
+      $replacements['first'] = "<a class=\"pag-first pager-button\"" . self::getGridNavHref("$pagLinkUrl=0", $options['ajaxLinksOnly']) . ">" . lang::get('first') . "</a> \n";
+    }
+    else {
+      $replacements['prev'] = "<span class=\"pag-prev pager-button ui-state-disabled\" aria-disabled=\"true\">" . lang::get('previous') . "</span>\n";
+      $replacements['first'] = "<span class=\"pag-first pager-button ui-state-disabled\" aria-disabled=\"true\">" . lang::get('first') . "</span>\n";
     }
     $pagelist = '';
-    $page = ($sortAndPageUrlParams['page']['value'] ? $sortAndPageUrlParams['page']['value'] : 0)+1;
-    for ($i=max(1, $page-5); $i<=min(ceil($response['count']/$options['itemsPerPage']), $page+5); $i++) {
-      if ($i===$page)
-        $pagelist .= "<span class=\"pag-page pager-button ui-state-disabled\" id=\"page-".$options['id']."-$i\">$i</span>\n";
-      else
-        $pagelist .= "<a class=\"pag-page pager-button\"" . self::getGridNavHref("$pagLinkUrl=" . ($i - 1), $options['ajaxLinksOnly']) . " id=\"page-".$options['id']."-$i\">$i</a>\n";
+    $page = ($sortAndPageUrlParams['page']['value'] ? $sortAndPageUrlParams['page']['value'] : 0) + 1;
+    for ($i = max(1, $page - 5); $i <= min(ceil($response['count'] / $options['itemsPerPage']), $page + 5); $i++) {
+      if ($i === $page) {
+        $pagelist .= "<span class=\"pag-page pager-button ui-state-disabled\" aria-current=\"page\" id=\"page-" . $options['id'] . "-$i\">$i</span>\n";
+      }
+      else {
+        $pagelist .= "<a class=\"pag-page pager-button\"" . self::getGridNavHref("$pagLinkUrl=" . ($i - 1), $options['ajaxLinksOnly']) . " id=\"page-".$options['id'] . "-$i\">$i</a>\n";
+      }
     }
     $replacements['pagelist'] = $pagelist;
-    // if not on the last page, display a next link
-    if ($page<$response['count']/$options['itemsPerPage']) {
+    // If not on the last page, display a next link.
+    if ($page < $response['count'] / $options['itemsPerPage']) {
       $next = $sortAndPageUrlParams['page']['value'] + 1;
-      $replacements['next'] = "<a class=\"pag-next pager-button\"" . self::getGridNavHref("$pagLinkUrl=$next", $options['ajaxLinksOnly']) . ">".lang::get('next')."</a>\n";
+      $replacements['next'] = "<a class=\"pag-next pager-button\"" . self::getGridNavHref("$pagLinkUrl=$next", $options['ajaxLinksOnly']) . ">" . lang::get('next') . "</a>\n";
       $last = round($response['count'] / $options['itemsPerPage'] - 1);
-      $replacements['last'] = "<a class=\"pag-last pager-button\"" . self::getGridNavHref("$pagLinkUrl=$last", $options['ajaxLinksOnly']) . ">".lang::get('last')."</a>\n";
-    } else {
-      $replacements['next'] = "<span class=\"pag-next pager-button ui-state-disabled\">".lang::get('next')."</span>\n";
-      $replacements['last'] = "<span class=\"pag-last pager-button ui-state-disabled\">".lang::get('last')."</span>\n";
+      $replacements['last'] = "<a class=\"pag-last pager-button\"" . self::getGridNavHref("$pagLinkUrl=$last", $options['ajaxLinksOnly']) . ">" . lang::get('last') . "</a>\n";
+    }
+    else {
+      $replacements['next'] = "<span class=\"pag-next pager-button ui-state-disabled\" aria-disabled=\"true\">" . lang::get('next')  ."</span>\n";
+      $replacements['last'] = "<span class=\"pag-last pager-button ui-state-disabled\" aria-disabled=\"true\">" . lang::get('last') . "</span>\n";
     }
     if ($response['count']) {
-      $replacements['showing'] = '<span class="pag-showing">'.lang::get('Showing records {1} to {2} of {3}',
-          ($page-1)*$options['itemsPerPage']+1,
-          min($page*$options['itemsPerPage'], $response['count']),
-          $response['count']).'</span>';
+      $replacements['showing'] = '<span class="pag-showing">' . lang::get('Showing records {1} to {2} of {3}',
+          ($page - 1) * $options['itemsPerPage'] + 1,
+          min($page * $options['itemsPerPage'], $response['count']),
+          $response['count']) . '</span>';
     } else {
       $replacements['showing'] = lang::get('No records');
     }
     $r = $indicia_templates['paging'];
-    foreach($replacements as $search => $replace)
-      $r = str_replace('{'.$search.'}', $replace, $r);
+    foreach ($replacements as $search => $replace) {
+      $r = str_replace('{' . $search . '}', $replace, $r);
+    }
     return $r;
   }
 
