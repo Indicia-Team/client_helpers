@@ -4,7 +4,7 @@ global $indicia_templates;
 
 $indicia_templates['formControlClass'] = 'form-control';
 $indicia_templates['controlWrap'] =
-  '<div id="ctrl-wrap-{id}" class="form-group ctrl-wrap{wrapClasses}">{control}</div>' . "\n";
+  '<div id="ctrl-wrap-{id}" class="bm-3 ctrl-wrap{wrapClasses}">{control}</div>' . "\n";
 $indicia_templates['controlWrapErrorClass'] = 'has-error';
 $indicia_templates['controlAddonsWrap'] =
   '<div class="input-group">{control}<div class="input-group-text ctrl-addons">{addons}</div></div>';
