@@ -495,8 +495,8 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
     foreach ($sortedTaxa as $taxonInList) {
       // The sorted list contains NULL placeholders for IDs which fail to load.
       if (is_array($taxonInList) && isset($taxonInList['id']) && isset($taxonInList['taxon'])) {
-        $id = $taxonInList['id'];
-        $taxon = $taxonInList['taxon'];
+        $id = htmlspecialchars((string) $taxonInList['id'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $taxon = htmlspecialchars((string) $taxonInList['taxon'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $defaultList .= "<span class=\"matched\" data-id=\"$id\">$taxon</span><br/>\n";
       }
     }

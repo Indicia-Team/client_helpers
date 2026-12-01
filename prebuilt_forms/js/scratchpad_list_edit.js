@@ -453,24 +453,24 @@ jQuery(document).ready(function ($) {
         });
         if (matches.length === 0) {
           // Input item was not matched
-          output.push('<span class="unmatched" data-state="unmatched">' + rowInput + ' (match not found)</span>');
+          output.push('<span class="unmatched" data-state="unmatched">' + indiciaFns.escapeHtml(rowInput) + ' (match not found)</span>');
         } else if (matches.length === 1 && $.inArray(matches[0].record.id, foundIds) > -1) {
           // Input matched but this is the 2nd instance of same matched name
-          output.push('<span class="unmatched" data-state="duplicate">' + rowInput + ' (duplicate species)</span>');
+          output.push('<span class="unmatched" data-state="duplicate">' + indiciaFns.escapeHtml(rowInput) + ' (duplicate species)</span>');
           $('#scratchpad-remove-duplicates').show();
         } else if (matches.length === 1) {
           foundIds.push(matches[0].record.id);
           if (matches[0].type === 'key') {
-            output.push('<span class="matched" data-id="' + matches[0].record.id + '">' +
-              matches[0].record.external_key + ' (' + matches[0].record.name + ')' +
+            output.push('<span class="matched" data-id="' + indiciaFns.escapeHtml(matches[0].record.id) + '">' +
+              indiciaFns.escapeHtml(matches[0].record.external_key) + ' (' + indiciaFns.escapeHtml(matches[0].record.name) + ')' +
               '</span>');
           } else {
-            output.push('<span class="matched" data-id="' + matches[0].record.id + '">' + matches[0].record.name + '</span>');
+            output.push('<span class="matched" data-id="' + indiciaFns.escapeHtml(matches[0].record.id) + '">' + indiciaFns.escapeHtml(matches[0].record.name) + '</span>');
           }
         } else {
           // Name does not give a unique match
           output.push('<span class="unmatched" data-state="non-unique" data-batch="' + nonUniqueBatchIdx + '">' +
-              rowInput + ' (unique match could not be found - click on the correct option below)</span>');
+              indiciaFns.escapeHtml(rowInput) + ' (unique match could not be found - click on the correct option below)</span>');
           $.each(matches, function () {
             preferred = typeof this.record.preferred !== 'undefined' && this.record.preferred === 't';
             disallowDataEntry = typeof this.record.allow_data_entry !== 'undefined' && this.record.allow_data_entry === 'f';
@@ -479,8 +479,8 @@ jQuery(document).ready(function ($) {
                 (preferred ? ' preferred' : '') +
                 (disallowDataEntry ? ' disallow-data-entry' : '') +
                 '" data-batch="' + nonUniqueBatchIdx +
-                '" data-id="' + this.record.id + '" data-name="' + this.record.name + '">' +
-                this.record.unambiguous +
+                '" data-id="' + indiciaFns.escapeHtml(this.record.id) + '" data-name="' + indiciaFns.escapeHtml(this.record.name) + '">' +
+                indiciaFns.escapeHtml(this.record.unambiguous) +
               '</a>');
           });
           nonUniqueBatchIdx++;
@@ -572,11 +572,15 @@ jQuery(document).ready(function ($) {
     var speciesName = $(button).attr('data-name');
     var nonUniqueBatchIdx = $(button).attr('data-batch');
     var elementsToRemove = $('[data-batch=' + nonUniqueBatchIdx + '],[data-batch=' + nonUniqueBatchIdx + '] + br');
-    if ($('span[data-id="' + $(button).attr('data-id') + '"]').length) {
-      $(button).after('<span class="unmatched" data-state="duplicate">' + speciesName + ' (duplicate species)</span><br/>');
+    var selectedId = $(button).attr('data-id');
+    var alreadyMatched = $('span.matched').filter(function () {
+      return $(this).attr('data-id') === selectedId;
+    }).length > 0;
+    if (alreadyMatched) {
+      $(button).after('<span class="unmatched" data-state="duplicate">' + indiciaFns.escapeHtml(speciesName) + ' (duplicate species)</span><br/>');
       $('#scratchpad-remove-duplicates').show();
     } else {
-      $(button).after('<span class="matched" data-id="' + $(button).attr('data-id') + '">' + speciesName + '</span><br/>');
+      $(button).after('<span class="matched" data-id="' + indiciaFns.escapeHtml($(button).attr('data-id')) + '">' + indiciaFns.escapeHtml(speciesName) + '</span><br/>');
     }
     $.each(elementsToRemove, function () {
       $(this).remove();
