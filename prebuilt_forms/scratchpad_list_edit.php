@@ -305,6 +305,13 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
     data_entry_helper::$indiciaData['scratchpadGroupListEnabled'] = $groupListEnabled;
     data_entry_helper::$indiciaData['scratchpadMetadataProperties'] = $metadataProperties;
     data_entry_helper::$indiciaData['scratchpadEntryMetadata'] = $defaultEntryMetadata;
+    helper_base::addLanguageStringsToJs('scratchpadListEdit', [
+      'entryMetadata' => 'Entry metadata',
+      'entryMetadataHelp' => 'Enter additional information for each matched entry.',
+      'ajaxError' => 'The list could not be checked. Please try again.',
+      'duplicateWarning' => 'Duplicate species found. The duplicates have been retained.',
+      'duplicateSelectionWarning' => 'Duplicate species found. The duplicate has been retained.',
+    ]);
     return $r;
   }
 
@@ -441,13 +448,13 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
       'caching' => FALSE,
     ]);
 
-    $sortedTaxa = [];
+    $entryIdsInOrder = [];
     $batchIds = [];
     $taxa = [];
     foreach ($entries as $entry) {
       if (!empty($entry['entry_id'])) {
+        $entryIdsInOrder[] = $entry['entry_id'];
         $batchIds[] = $entry['entry_id'];
-        $sortedTaxa["ttlId:$entry[entry_id]"] = NULL;
         if (isset($entry['metadata']) && $entry['metadata'] !== '' && $entry['metadata'] !== NULL) {
           $decoded = json_decode($entry['metadata'], TRUE);
           if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
@@ -480,9 +487,10 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
         ],
       ]));
     }
-    // Assign taxa to sorted array.
+    // Index taxa by ID while retaining the separate entry IDs and their order.
+    $taxaById = [];
     foreach ($taxa as $taxon) {
-      $sortedTaxa["ttlId:$taxon[id]"] = $taxon;
+      $taxaById[$taxon['id']] = $taxon;
     }
 
     if (!empty($list[0])) {
@@ -492,11 +500,12 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
       ];
     }
 
-    foreach ($sortedTaxa as $taxonInList) {
-      // The sorted list contains NULL placeholders for IDs which fail to load.
-      if (is_array($taxonInList) && isset($taxonInList['id']) && isset($taxonInList['taxon'])) {
-        $id = htmlspecialchars((string) $taxonInList['id'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $taxon = htmlspecialchars((string) $taxonInList['taxon'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    foreach ($entryIdsInOrder as $entryId) {
+      // Preserve each entry occurrence, including repeated IDs. Skip IDs which
+      // failed to load from the taxon list.
+      if (isset($taxaById[$entryId]) && isset($taxaById[$entryId]['taxon'])) {
+        $id = htmlspecialchars((string) $entryId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $taxon = htmlspecialchars((string) $taxaById[$entryId]['taxon'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $defaultList .= "<span class=\"matched\" data-id=\"$id\">$taxon</span><br/>\n";
       }
     }
