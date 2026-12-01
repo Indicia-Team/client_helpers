@@ -45,7 +45,7 @@ jQuery(document).ready(function ($) {
       if (entryId) {
         entries.push({
           id: String(entryId),
-          label: $.trim($span.text())
+          label: String($span.text()).trim()
         });
       }
     });
@@ -58,7 +58,7 @@ jQuery(document).ready(function ($) {
       return null;
     }
     if (typeof val === 'string') {
-      val = $.trim(val);
+      val = String(val).trim();
     }
     if (val === '') {
       return null;
@@ -308,7 +308,7 @@ jQuery(document).ready(function ($) {
    */
   function isEditMode() {
     var idCtrl = $('[name="scratchpad_list:id"]');
-    return idCtrl.length > 0 && $.trim(idCtrl.val()) !== '';
+    return idCtrl.length > 0 && String(idCtrl.val()).trim() !== '';
   }
 
   /**
@@ -328,7 +328,7 @@ jQuery(document).ready(function ($) {
     }
     // Text node.
     if (node.nodeType === 3) {
-      return $.trim(node.nodeValue) !== '';
+      return String(node.nodeValue).trim() !== '';
     }
     // Element nodes only.
     if (node.nodeType !== 1) {
@@ -348,7 +348,7 @@ jQuery(document).ready(function ($) {
       if ($node.hasClass('matched') || $node.hasClass('unmatched')) {
         return false;
       }
-      return $.trim($node.text()) !== '';
+      return String($node.text()).trim() !== '';
     }
     // Any other element: recurse.
     $node.contents().each(function () {
