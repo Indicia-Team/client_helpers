@@ -41,6 +41,15 @@ $custom_terms = array(
   'Matched' => 'Übereinstimmend',
   'Queried' => 'Abgefragt',
   'Unmatched' => 'Keine Übereinstimmung',
+  'Entry metadata' => 'Eintragsmetadaten',
+  'Enter additional information for each matched entry.' =>
+    'Geben Sie zusätzliche Informationen für jeden übereinstimmenden Eintrag ein.',
+  'The list could not be checked. Please try again.' =>
+    'Die Liste konnte nicht geprüft werden. Bitte versuchen Sie es erneut.',
+  'Duplicate species found. The duplicates have been retained.' =>
+    'Doppelte Arten gefunden. Die Duplikate wurden beibehalten.',
+  'Duplicate species found. The duplicate has been retained.' =>
+    'Doppelte Art gefunden. Das Duplikat wurde beibehalten.',
   'Enter the list of items' => 'Geben Sie hier Ihre Artenliste ein',
   'Type in or paste items separated by commas or on separate lines.' =>
     'Sie können eine externe Artenliste kopieren und in das Feld oben einfügen oder direkt hinein schreiben. Trennen ' .

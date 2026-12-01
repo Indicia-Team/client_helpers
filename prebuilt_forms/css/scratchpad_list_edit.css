@@ -3,6 +3,9 @@ span.matched {
   padding-right: 24px;
   background: url(../images/nuvola/ok-16px.png) right center no-repeat;
 }
+span.matched.duplicate {
+  background-color: #fff3cd;
+}
 span.unmatched {
   color: red;
 }
