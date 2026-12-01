@@ -5,6 +5,11 @@ jQuery(document).ready(function ($) {
   var totalCount = 0;
 
   var metadataProperties = (typeof indiciaData !== 'undefined' && indiciaData.scratchpadMetadataProperties) ? indiciaData.scratchpadMetadataProperties : [];
+  var configuredDuplicateMode = (typeof indiciaData !== 'undefined' && indiciaData.scratchpadSettings) ?
+    indiciaData.scratchpadSettings.duplicates : 'highlight';
+  var duplicateMode = $.inArray(configuredDuplicateMode, ['allow', 'highlight', 'warn', 'disallow']) > -1 ?
+    configuredDuplicateMode : 'highlight';
+  var language = indiciaData.lang.scratchpadListEdit;
 
   function normaliseEntryMetadata(raw) {
     var map = {};
@@ -33,6 +38,15 @@ jQuery(document).ready(function ($) {
     return Array.isArray(metadataProperties) && metadataProperties.length > 0;
   }
 
+  /**
+   * Converts an ID into a safe value for use in a control ID.
+   *
+   * @param {*} id
+   *   ID to sanitise.
+   *
+   * @returns {string}
+   *   Sanitised ID.
+   */
   function safeId(id) {
     return String(id || '').replace(/[^a-zA-Z0-9_\-:]/g, '_');
   }
@@ -45,7 +59,7 @@ jQuery(document).ready(function ($) {
       if (entryId) {
         entries.push({
           id: String(entryId),
-          label: $.trim($span.text())
+          label: String($span.text()).trim()
         });
       }
     });
@@ -58,7 +72,7 @@ jQuery(document).ready(function ($) {
       return null;
     }
     if (typeof val === 'string') {
-      val = $.trim(val);
+      val = String(val).trim();
     }
     if (val === '') {
       return null;
@@ -104,8 +118,8 @@ jQuery(document).ready(function ($) {
 
     var html = [];
     html.push('<fieldset class="scratchpad-entry-metadata-fieldset">');
-    html.push('<legend>Entry metadata</legend>');
-    html.push('<div class="scratchpad-entry-metadata-help">Enter additional information for each matched entry.</div>');
+    html.push('<legend>' + indiciaFns.escapeHtml(language.entryMetadata) + '</legend>');
+    html.push('<div class="scratchpad-entry-metadata-help">' + indiciaFns.escapeHtml(language.entryMetadataHelp) + '</div>');
     html.push('<div class="scratchpad-entry-metadata-tablewrap">');
     html.push('<table class="scratchpad-entry-metadata-table table"><thead><tr>');
     html.push('<th>Entry</th>');
@@ -308,7 +322,7 @@ jQuery(document).ready(function ($) {
    */
   function isEditMode() {
     var idCtrl = $('[name="scratchpad_list:id"]');
-    return idCtrl.length > 0 && $.trim(idCtrl.val()) !== '';
+    return idCtrl.length > 0 && String(idCtrl.val()).trim() !== '';
   }
 
   /**
@@ -328,7 +342,7 @@ jQuery(document).ready(function ($) {
     }
     // Text node.
     if (node.nodeType === 3) {
-      return $.trim(node.nodeValue) !== '';
+      return String(node.nodeValue).trim() !== '';
     }
     // Element nodes only.
     if (node.nodeType !== 1) {
@@ -348,7 +362,7 @@ jQuery(document).ready(function ($) {
       if ($node.hasClass('matched') || $node.hasClass('unmatched')) {
         return false;
       }
-      return $.trim($node.text()) !== '';
+      return String($node.text()).trim() !== '';
     }
     // Any other element: recurse.
     $node.contents().each(function () {
@@ -397,6 +411,49 @@ jQuery(document).ready(function ($) {
   }
 
   /**
+   * Builds the HTML for a matched taxon.
+   *
+   * @param {Object} record
+   *   Matched taxon record returned by the warehouse.
+   * @param {string} matchType
+   *   Match type, either key or term.
+   * @param {boolean} isDuplicate
+   *   Whether this occurrence duplicates an earlier matched taxon.
+   *
+   * @returns {string}
+   *   HTML for the matched taxon.
+   */
+  function buildMatchedOutput(record, matchType, isDuplicate) {
+    var duplicateClass = isDuplicate && duplicateMode === 'highlight' ? ' duplicate' : '';
+    var duplicateState = isDuplicate ? ' data-state="duplicate"' : '';
+    var label;
+    if (matchType === 'key') {
+      label = indiciaFns.escapeHtml(record.external_key) + ' (' + indiciaFns.escapeHtml(record.name) + ')';
+    } else {
+      label = indiciaFns.escapeHtml(record.name);
+    }
+    return '<span class="matched' + duplicateClass + '"' + duplicateState +
+      ' data-id="' + indiciaFns.escapeHtml(record.id) + '">' + label + '</span>';
+  }
+
+  /**
+   * Builds the HTML for a duplicate selected from the non-unique options.
+   *
+   * @param {*} id
+   *   Taxon ID.
+   * @param {string} name
+   *   Taxon name.
+   *
+   * @returns {string}
+   *   HTML for the selected duplicate.
+   */
+  function buildSelectedDuplicateOutput(id, name) {
+    var duplicateClass = duplicateMode === 'highlight' ? ' duplicate' : '';
+    return '<span class="matched' + duplicateClass + '" data-state="duplicate" data-id="' +
+      indiciaFns.escapeHtml(id) + '">' + indiciaFns.escapeHtml(name) + '</span><br/>';
+  }
+
+  /**
    * Handles the response from the warehouse for a request to match the list of species provided against the species
    * listed in the database.
    *
@@ -411,6 +468,7 @@ jQuery(document).ready(function ($) {
     var preferred;
     var disallowDataEntry;
     var $el;
+    var duplicateWarning = false;
 
     $('#scratchpad-remove-duplicates').hide();
     $('#scratchpad-save').attr('disabled', 'disabled');
@@ -453,24 +511,25 @@ jQuery(document).ready(function ($) {
         });
         if (matches.length === 0) {
           // Input item was not matched
-          output.push('<span class="unmatched" data-state="unmatched">' + rowInput + ' (match not found)</span>');
+          output.push('<span class="unmatched" data-state="unmatched">' + indiciaFns.escapeHtml(rowInput) + ' (match not found)</span>');
         } else if (matches.length === 1 && $.inArray(matches[0].record.id, foundIds) > -1) {
-          // Input matched but this is the 2nd instance of same matched name
-          output.push('<span class="unmatched" data-state="duplicate">' + rowInput + ' (duplicate species)</span>');
-          $('#scratchpad-remove-duplicates').show();
+          // Input matched but this is another instance of the same matched name.
+          if (duplicateMode === 'disallow') {
+            output.push('<span class="unmatched" data-state="duplicate">' + indiciaFns.escapeHtml(rowInput) + ' (duplicate species)</span>');
+          } else {
+            output.push(buildMatchedOutput(matches[0].record, matches[0].type, true));
+            duplicateWarning = duplicateMode === 'warn' || duplicateWarning;
+          }
+          if (duplicateMode !== 'allow') {
+            $('#scratchpad-remove-duplicates').show();
+          }
         } else if (matches.length === 1) {
           foundIds.push(matches[0].record.id);
-          if (matches[0].type === 'key') {
-            output.push('<span class="matched" data-id="' + matches[0].record.id + '">' +
-              matches[0].record.external_key + ' (' + matches[0].record.name + ')' +
-              '</span>');
-          } else {
-            output.push('<span class="matched" data-id="' + matches[0].record.id + '">' + matches[0].record.name + '</span>');
-          }
+          output.push(buildMatchedOutput(matches[0].record, matches[0].type, false));
         } else {
           // Name does not give a unique match
           output.push('<span class="unmatched" data-state="non-unique" data-batch="' + nonUniqueBatchIdx + '">' +
-              rowInput + ' (unique match could not be found - click on the correct option below)</span>');
+              indiciaFns.escapeHtml(rowInput) + ' (unique match could not be found - click on the correct option below)</span>');
           $.each(matches, function () {
             preferred = typeof this.record.preferred !== 'undefined' && this.record.preferred === 't';
             disallowDataEntry = typeof this.record.allow_data_entry !== 'undefined' && this.record.allow_data_entry === 'f';
@@ -479,8 +538,8 @@ jQuery(document).ready(function ($) {
                 (preferred ? ' preferred' : '') +
                 (disallowDataEntry ? ' disallow-data-entry' : '') +
                 '" data-batch="' + nonUniqueBatchIdx +
-                '" data-id="' + this.record.id + '" data-name="' + this.record.name + '">' +
-                this.record.unambiguous +
+                '" data-id="' + indiciaFns.escapeHtml(this.record.id) + '" data-name="' + indiciaFns.escapeHtml(this.record.name) + '">' +
+                indiciaFns.escapeHtml(this.record.unambiguous) +
               '</a>');
           });
           nonUniqueBatchIdx++;
@@ -495,6 +554,9 @@ jQuery(document).ready(function ($) {
       $('#scratchpad-stats')[0].scrollIntoView();
       updateSaveButtonState();
       buildMetadataEditor();
+      if (duplicateWarning) {
+        alert(language.duplicateWarning);
+      }
     }
     $('#scratchpad-check').removeClass('checking');
   }
@@ -542,7 +604,10 @@ jQuery(document).ready(function ($) {
         { params: JSON.stringify(postParams) },
         matchResponse,
         'json'
-      );
+      ).fail(function () {
+        $('#scratchpad-check').removeClass('checking');
+        alert(language.ajaxError);
+      });
     } else {
       $('#scratchpad-check').removeClass('checking');
     }
@@ -572,11 +637,24 @@ jQuery(document).ready(function ($) {
     var speciesName = $(button).attr('data-name');
     var nonUniqueBatchIdx = $(button).attr('data-batch');
     var elementsToRemove = $('[data-batch=' + nonUniqueBatchIdx + '],[data-batch=' + nonUniqueBatchIdx + '] + br');
-    if ($('span[data-id="' + $(button).attr('data-id') + '"]').length) {
-      $(button).after('<span class="unmatched" data-state="duplicate">' + speciesName + ' (duplicate species)</span><br/>');
-      $('#scratchpad-remove-duplicates').show();
+    var selectedId = $(button).attr('data-id');
+    var alreadyMatched = $('span.matched').filter(function () {
+      return $(this).attr('data-id') === selectedId;
+    }).length > 0;
+    if (alreadyMatched) {
+      if (duplicateMode === 'disallow') {
+        $(button).after('<span class="unmatched" data-state="duplicate">' + indiciaFns.escapeHtml(speciesName) + ' (duplicate species)</span><br/>');
+      } else {
+        $(button).after(buildSelectedDuplicateOutput(selectedId, speciesName));
+        if (duplicateMode === 'warn') {
+          alert(language.duplicateSelectionWarning);
+        }
+      }
+      if (duplicateMode !== 'allow') {
+        $('#scratchpad-remove-duplicates').show();
+      }
     } else {
-      $(button).after('<span class="matched" data-id="' + $(button).attr('data-id') + '">' + speciesName + '</span><br/>');
+      $(button).after('<span class="matched" data-id="' + indiciaFns.escapeHtml($(button).attr('data-id')) + '">' + indiciaFns.escapeHtml(speciesName) + '</span><br/>');
     }
     $.each(elementsToRemove, function () {
       $(this).remove();
