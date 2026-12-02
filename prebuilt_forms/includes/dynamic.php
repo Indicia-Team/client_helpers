@@ -702,6 +702,9 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
             }
           }
         }
+        // Make sure we swap replacement tokens in option values e.g. {user_id}.
+        // "TRUE" param makes sure we return array instead of object.
+        $options = json_decode(apply_user_replacements(json_encode($options)), TRUE);
         // If @permission specified as an option, then check that the user has
         // access to this control.
         if (!empty($options['permission'])) {
