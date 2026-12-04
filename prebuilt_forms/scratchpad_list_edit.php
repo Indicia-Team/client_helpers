@@ -458,15 +458,12 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
         if (isset($entry['metadata']) && $entry['metadata'] !== '' && $entry['metadata'] !== NULL) {
           $decoded = json_decode($entry['metadata'], TRUE);
           if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
-            $entryMetadataById[] = [
-              'entry_id' => (int) $entry['entry_id'],
-              'metadata' => $decoded,
-            ];
+            $entryMetadataById[(int) $entry['entry_id']] = $decoded;
           }
         }
       }
       // Grab the taxon list in batches of 50.
-      if (count($batchIds) > 50) {
+      if (count($batchIds) >= 50) {
         $taxa = array_merge($taxa, data_entry_helper::get_population_data([
           'table' => 'taxa_taxon_list',
           'extraParams' => $readAuth + [
@@ -748,8 +745,18 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
    *   HTML output.
    */
   protected static function buildGroupFieldset(array $readAuth, array $groupTypeIds, array $defaultGroupsForControl, $groupsLabel): string {
-    $r = '<fieldset id="scratchpad-group-fieldset"><legend>' . lang::get(ucfirst($groupsLabel)) . '</legend>';
-    $r .= '<p class="helpText">' . lang::get('Add one or more ' . $groupsLabel . ' to link to this list.') . '</p>';
+     $groupLegend = htmlspecialchars(
+       lang::get(ucfirst($groupsLabel)),
+       ENT_QUOTES | ENT_SUBSTITUTE,
+       'UTF-8'
+     );
+     $groupHelp = htmlspecialchars(
+       lang::get('Add one or more ' . $groupsLabel . ' to link to this list.'),
+       ENT_QUOTES | ENT_SUBSTITUTE,
+       'UTF-8'
+     );
+     $r = '<fieldset id="scratchpad-group-fieldset"><legend>' . $groupLegend . '</legend>';
+     $r .= '<p class="helpText">' . $groupHelp . '</p>';
     // Limit to groups that the user is a member of (approved) and that match
     // the selected group types.
     $r .= data_entry_helper::sub_list([
@@ -929,9 +936,16 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
     if (empty($_POST['params'])) {
       return ['error' => 'Report parameters not provided'];
     }
+    // Validate that entity exists and is one of the values allowed.
+    $entity = $_GET['entity'] ?? NULL;
+    if (!is_string($entity) || !in_array($entity, ['taxa_taxon_list'], TRUE)) {
+      return ['error' => 'Invalid entity specified'];
+    }
     $auth = data_entry_helper::get_read_auth($website_id, $password);
-    $query = $_GET;
-    unset($query['auth_token'], $query['nonce']);
+    $query = [
+      'report' => "reports_for_prebuilt_forms/scratchpad/match_$entity.xml",
+      'reportSource' => 'local',
+    ];
     $url = data_entry_helper::$base_url . 'index.php/services/report/requestReport?' .
       data_entry_helper::array_to_query_string($query);
     $params = array_merge($_POST, $auth);
