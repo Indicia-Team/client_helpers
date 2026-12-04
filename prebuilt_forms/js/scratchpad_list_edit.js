@@ -247,6 +247,33 @@ jQuery(document).ready(function ($) {
   }
 
   /**
+   * Rebuilds a matched span using only its expected attributes and text.
+   *
+   * @param {jQuery} $el
+   *   Matched span to rebuild.
+   *
+   * @returns {string|null}
+   *   Safe HTML for the matched span, or null if it has no ID.
+   */
+  function buildSafeMatchedInput($el) {
+    var id = $el.attr('data-id');
+    var $matched;
+
+    if (!id) {
+      return null;
+    }
+    $matched = $('<span>', {
+      'class': 'matched' + ($el.hasClass('duplicate') ? ' duplicate' : ''),
+      'data-id': id
+    });
+    if ($el.attr('data-state') === 'duplicate') {
+      $matched.attr('data-state', 'duplicate');
+    }
+    $matched.text($el.text());
+    return $matched.prop('outerHTML');
+  }
+
+  /**
    * Normalises the scratchpad editor contents into a clean list of tokens,
    * preserving already-matched spans.
    */
@@ -291,8 +318,12 @@ jQuery(document).ready(function ($) {
             $el = null;
           }
           if ($el && $el.length && $el[0].localName === 'span' && $el.hasClass('matched')) {
-            // matched strings are kept as they are and not changed
-            inputClean.push(token);
+            token = buildSafeMatchedInput($el);
+            if (token) {
+              inputClean.push(token);
+            } else {
+              inputClean.push(tokenText);
+            }
           } else {
             inputClean.push(tokenText);
           }
@@ -487,9 +518,12 @@ jQuery(document).ready(function ($) {
         }
         // Stuff that's already matched can just go straight into the output
         if ($el && $el.length && $(rowInput)[0].localName === 'span' && $(rowInput).hasClass('matched')) {
-          foundIds.push($(rowInput).attr('data-id'));
-          output.push(rowInput);
-          return true; // to continue $.each
+          rowInput = buildSafeMatchedInput($el);
+          if (rowInput) {
+            foundIds.push($el.attr('data-id'));
+            output.push(rowInput);
+            return true; // to continue $.each
+          }
         }
         // Find if the current row in the input matches either the external key or term of a match in the db.
         $.each(data, function () {
@@ -613,7 +647,7 @@ jQuery(document).ready(function ($) {
   indiciaFns.on('keypress', '#scratchpad-input', {}, function () {
     // Find where the cursor is
     var el = getSelection().getRangeAt(0).commonAncestorContainer.parentNode;
-    if (el.localName === 'span' && ($(el).hasClass('matched') || $(el).hasClass('ummatched'))) {
+    if (el.localName === 'span' && ($(el).hasClass('matched') || $(el).hasClass('unmatched'))) {
       $(el).removeClass('matched');
       $(el).removeClass('unmatched');
       $(el).removeAttr('data-id');
