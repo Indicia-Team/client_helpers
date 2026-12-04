@@ -569,10 +569,7 @@ jQuery(document).ready(function ($) {
     var listForDb = [];
     var simplifiedListForDb = [];
     var reportParams = {
-      report: 'reports_for_prebuilt_forms/scratchpad/match_' + indiciaData.scratchpadSettings.entity + '.xml',
-      reportSource: 'local',
-      auth_token: indiciaData.read.auth_token,
-      nonce: indiciaData.read.nonce
+      entity: indiciaData.scratchpadSettings.entity,
     };
     var postParams = {};
     var token;

@@ -929,9 +929,16 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
     if (empty($_POST['params'])) {
       return ['error' => 'Report parameters not provided'];
     }
+    // Validate that entity exists and is one of the values allowed.
+    $entity = $_GET['entity'] ?? NULL;
+    if (!is_string($entity) || !in_array($entity, ['taxa_taxon_list'], TRUE)) {
+      return ['error' => 'Invalid entity specified'];
+    }
     $auth = data_entry_helper::get_read_auth($website_id, $password);
-    $query = $_GET;
-    unset($query['auth_token'], $query['nonce']);
+    $query = [
+      'report' => "reports_for_prebuilt_forms/scratchpad/match_$entity.xml",
+      'reportSource' => 'local',
+    ];
     $url = data_entry_helper::$base_url . 'index.php/services/report/requestReport?' .
       data_entry_helper::array_to_query_string($query);
     $params = array_merge($_POST, $auth);
