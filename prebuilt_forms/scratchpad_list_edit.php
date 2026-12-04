@@ -466,7 +466,7 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
         }
       }
       // Grab the taxon list in batches of 50.
-      if (count($batchIds) > 50) {
+      if (count($batchIds) >= 50) {
         $taxa = array_merge($taxa, data_entry_helper::get_population_data([
           'table' => 'taxa_taxon_list',
           'extraParams' => $readAuth + [
