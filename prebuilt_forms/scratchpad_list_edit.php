@@ -458,10 +458,7 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
         if (isset($entry['metadata']) && $entry['metadata'] !== '' && $entry['metadata'] !== NULL) {
           $decoded = json_decode($entry['metadata'], TRUE);
           if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
-            $entryMetadataById[] = [
-              'entry_id' => (int) $entry['entry_id'],
-              'metadata' => $decoded,
-            ];
+            $entryMetadataById[(int) $entry['entry_id']] = $decoded;
           }
         }
       }

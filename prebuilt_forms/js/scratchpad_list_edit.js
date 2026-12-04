@@ -16,7 +16,7 @@ jQuery(document).ready(function ($) {
     if (!raw) {
       return map;
     }
-    // Prefer list-of-objects format: [{entry_id: 123, metadata: {...}}, ...]
+    // Prefer object mapped by entry ID format.
     if (Array.isArray(raw)) {
       $.each(raw, function () {
         if (this && typeof this.entry_id !== 'undefined') {
