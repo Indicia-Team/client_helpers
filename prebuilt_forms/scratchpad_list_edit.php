@@ -748,8 +748,18 @@ class iform_scratchpad_list_edit implements PrebuiltFormInterface {
    *   HTML output.
    */
   protected static function buildGroupFieldset(array $readAuth, array $groupTypeIds, array $defaultGroupsForControl, $groupsLabel): string {
-    $r = '<fieldset id="scratchpad-group-fieldset"><legend>' . lang::get(ucfirst($groupsLabel)) . '</legend>';
-    $r .= '<p class="helpText">' . lang::get('Add one or more ' . $groupsLabel . ' to link to this list.') . '</p>';
+     $groupLegend = htmlspecialchars(
+       lang::get(ucfirst($groupsLabel)),
+       ENT_QUOTES | ENT_SUBSTITUTE,
+       'UTF-8'
+     );
+     $groupHelp = htmlspecialchars(
+       lang::get('Add one or more ' . $groupsLabel . ' to link to this list.'),
+       ENT_QUOTES | ENT_SUBSTITUTE,
+       'UTF-8'
+     );
+     $r = '<fieldset id="scratchpad-group-fieldset"><legend>' . $groupLegend . '</legend>';
+     $r .= '<p class="helpText">' . $groupHelp . '</p>';
     // Limit to groups that the user is a member of (approved) and that match
     // the selected group types.
     $r .= data_entry_helper::sub_list([
