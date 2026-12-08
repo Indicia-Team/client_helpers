@@ -174,7 +174,7 @@ function apply_user_replacements($original, $replacePermissions = TRUE) {
           $value = $unserialisedValue ? $unserialisedValue : $value;
         }
         // Nulls must be passed as empty string params..
-        $value = ($value === NULL ? '' : $value);
+        $value = $value ?? '';
       }
       else {
         $value = '';
@@ -182,11 +182,13 @@ function apply_user_replacements($original, $replacePermissions = TRUE) {
       $text = str_replace('{' . $profileField . '}', $value, $text);
     }
   }
-  // Look for any permission replacements
-  if (preg_match_all('/\[([a-zA-Z0-9\-_ ]+)\]/', $text, $matches)) {
-    foreach ($matches[1] as $permission) {
-      $value = hostsite_user_has_permission($permission) ? '1' : '0';
-      $text = str_replace("[$permission]", $value, $text);
+  // Look for any permission replacements.
+  if ($replacePermissions) {
+    if (preg_match_all('/\[([a-zA-Z0-9\-_ ]+)\]/', $text, $matches)) {
+      foreach ($matches[1] as $permission) {
+        $value = hostsite_user_has_permission($permission) ? '1' : '0';
+        $text = str_replace("[$permission]", $value, $text);
+      }
     }
   }
   // Convert booleans to true booleans.
@@ -194,8 +196,9 @@ function apply_user_replacements($original, $replacePermissions = TRUE) {
   // If the text was changed but we are not logged in then the whole value
   // should be cleared. Otherwise {profile_surname}, {profile_first_name} would
   // result in just a comma.
-  if ($text !== $original && !hostsite_get_user_field('id', FALSE))
+  if ($text !== $original && !hostsite_get_user_field('id', FALSE)) {
     return '';
+  }
   return $text;
 }
 
