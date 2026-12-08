@@ -155,6 +155,10 @@ function apply_user_replacements($original, $replacePermissions = TRUE) {
       $parts = explode(':', $fieldName);
       $fieldName = $parts[0];
       $objectField = count($parts) > 1 ? $parts[1] : 'tid';
+      if (!hostsite_is_user_field($fieldName)) {
+        // Dont't replace irrelevant fields.
+        continue;
+      }
       $value = hostsite_get_user_field($fieldName);
       if ($value) {
         // Unserialise the data if it is serialised, e.g. when using
