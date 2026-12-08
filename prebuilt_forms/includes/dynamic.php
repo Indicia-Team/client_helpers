@@ -632,25 +632,28 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
     return $tabHtml;
   }
 
-  /*
-   * Options array can be nested, so recurse to find replacement tokens
+  /**
+   * Options array can be nested, so recurse to find replacement tokens.
    *
-   * Need to replace tokens such as {user_id} in $options array and sub-arrays
+   * Need to replace tokens such as {user_id} in $options array and sub-arrays.
    *
    * @param array|string $optionsArrayOrValueString
    *   Original array of options, or sub-array of further options,
-   *   or an option value string
+   *   or an option value string.
+   * @param bool $replacePermissions
+   *   Whether to replace permission tokens. Defaults to TRUE.
    *
    * @return array|string
+   *   Array or string with user tokens applied.
    */
-  private static function apply_user_replacements_recursive($optionsArrayOrValueString) {
+  private static function apply_user_replacements_recursive($optionsArrayOrValueString, $replacePermissions = TRUE) {
     // If an array we have further work to do.
     if (is_array($optionsArrayOrValueString)) {
-      foreach ($optionsArrayOrValueString as $key => &$optionStringOrSubArray) {
+      foreach ($optionsArrayOrValueString as &$optionStringOrSubArray) {
         // Each option value can be either a string or array, so feed back into
         // function to see if we need to delve deeper or do the replacements
         // on the string.
-        $optionStringOrSubArray = self::apply_user_replacements_recursive($optionStringOrSubArray);
+        $optionStringOrSubArray = self::apply_user_replacements_recursive($optionStringOrSubArray, $replacePermissions);
       }
       // Discard variable after use.
       unset($optionStringOrSubArray);
@@ -659,7 +662,7 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
     }
     // Once we have found item that isn't an array,
     // we can apply the replacement to the string.
-    return apply_user_replacements($optionsArrayOrValueString);
+    return apply_user_replacements($optionsArrayOrValueString, $replacePermissions);
   }
 
   protected static function get_tab_content($auth, $args, $tab, $tabContent, $tabalias, &$attributes, &$hasControls) {
@@ -733,8 +736,10 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
           }
         }
         // Make sure we swap replacement tokens in option values e.g. {user_id}.
-        // Recursive as options array can be nested with further arrays.
-        $options = self::apply_user_replacements_recursive($options);
+        // Recursive as options array can be nested with further arrays. We
+        // pass FALSE to avoid replacing [permissions] as they clash with
+        // replacements such as Elasticsearch fields in dataGrid actions.
+        $options = self::apply_user_replacements_recursive($options, FALSE);
         // If @permission specified as an option, then check that the user has
         // access to this control.
         if (!empty($options['permission'])) {
