@@ -53,6 +53,10 @@ abstract class iform_dynamic implements PrebuiltFormInterface {
   // The form mode. Stored in case other inheriting forms need it.
   protected static $mode;
 
+  // Set when a user or URL token is resolved, as the output is then specific
+  // to the user or request and must not be cached for the node.
+  private static $formStructureTokenResolved = FALSE;
+
   // Values that $mode can take.
   // MODE_GRID, default mode when no grid set to false - display grid of existing data.
   // MODE_NEW, default mode when no_grid set to true - display an empty form for adding a new sample.
@@ -251,6 +255,7 @@ abstract class iform_dynamic implements PrebuiltFormInterface {
       }
     }
     self::$nid = $nid;
+    self::$formStructureTokenResolved = FALSE;
     self::$called_class = 'iform_' . hostsite_get_node_field_value($nid, 'iform');
 
     // Convert parameter, defaults, into structured array.
@@ -296,7 +301,7 @@ abstract class iform_dynamic implements PrebuiltFormInterface {
           : [];
       $r = call_user_func([self::$called_class, 'get_form_html'], $args, $auth, $attributes);
     }
-    if (!empty($args['high_volume']) && $args['high_volume']) {
+    if (!empty($args['high_volume']) && $args['high_volume'] && !self::$formStructureTokenResolved) {
       $c = $r . '|!|' . data_entry_helper::$javascript . '|!|' . data_entry_helper::$late_javascript . '|!|' .
           data_entry_helper::$onload_javascript . '|!|' . json_encode(data_entry_helper::$required_resources);
       data_entry_helper::cacheSet(['node' => $nid], $c, HIGH_VOLUME_CACHE_TIMEOUT);
@@ -633,36 +638,593 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
   }
 
   /**
-   * Options array can be nested, so recurse to find replacement tokens.
+   * Replaces the supported Twig-like tokens in form structure option values.
    *
-   * Need to replace tokens such as {user_id} in $options array and sub-arrays.
+   * Supported sources are user.id, user.uid, user.name, user.email,
+   * user.mail, user.language, configured user fields, and URL query values.
+   * URL query values require exactly one integer or regex() validator.
+   * Regex patterns are 1-256 bytes, cannot contain "~", and validate the
+   * whole value, which is also limited to 256 bytes. default() applies only
+   * when a value is missing and must precede validation. This deliberately
+   * does not evaluate arbitrary Twig expressions.
    *
-   * @param array|string $optionsArrayOrValueString
-   *   Original array of options, or sub-array of further options,
-   *   or an option value string.
-   * @param bool $replacePermissions
-   *   Whether to replace permission tokens. Defaults to TRUE.
+   * @param mixed $value
+   *   An option value, possibly a nested array.
    *
-   * @return array|string
-   *   Array or string with user tokens applied.
+   * @return mixed
+   *   The option value with recognized tokens replaced.
+   *
+   * @throws \InvalidArgumentException
+   *   When a recognized token is invalid or its value cannot be converted.
+   * @throws \RuntimeException
+   *   When user field access or hostsite services are unavailable.
    */
-  private static function apply_user_replacements_recursive($optionsArrayOrValueString, $replacePermissions = TRUE) {
-    // If an array we have further work to do.
-    if (is_array($optionsArrayOrValueString)) {
-      foreach ($optionsArrayOrValueString as &$optionStringOrSubArray) {
-        // Each option value can be either a string or array, so feed back into
-        // function to see if we need to delve deeper or do the replacements
-        // on the string.
-        $optionStringOrSubArray = self::apply_user_replacements_recursive($optionStringOrSubArray, $replacePermissions);
+  private static function replaceFormStructureTokens($value) {
+    if (is_array($value)) {
+      foreach ($value as $key => $item) {
+        $value[$key] = self::replaceFormStructureTokens($item);
       }
-      // Discard variable after use.
-      unset($optionStringOrSubArray);
-      // Return fully processed array or sub-array.
-      return $optionsArrayOrValueString;
+      return $value;
     }
-    // Once we have found item that isn't an array,
-    // we can apply the replacement to the string.
-    return apply_user_replacements($optionsArrayOrValueString, $replacePermissions);
+    if (!is_string($value)) {
+      return $value;
+    }
+
+    $tokens = self::findFormStructureTokens($value);
+    if (!$tokens) {
+      return $value;
+    }
+    if (count($tokens) === 1
+      && trim(substr($value, 0, $tokens[0]['start'])) === ''
+      && trim(substr($value, $tokens[0]['end'])) === '') {
+      return self::resolveFormStructureToken($tokens[0]['expression']);
+    }
+
+    $result = '';
+    $offset = 0;
+    foreach ($tokens as $token) {
+      $result .= substr($value, $offset, $token['start'] - $offset);
+      $originalToken = substr(
+        $value,
+        $token['start'],
+        $token['end'] - $token['start']
+      );
+      $replacement = self::resolveFormStructureToken($token['expression']);
+      $result .= self::formStructureTokenToString($replacement, $originalToken);
+      $offset = $token['end'];
+    }
+    return $result . substr($value, $offset);
+  }
+
+  /**
+   * Finds supported tokens in a string, respecting quoted filter arguments.
+   *
+   * @param string $value
+   *   The string to scan.
+   *
+   * @return array
+   *   Token expressions and their start and end offsets.
+   *
+   * @throws \InvalidArgumentException
+   *   When a user or URL token is not closed.
+   */
+  private static function findFormStructureTokens($value) {
+    $tokens = [];
+    $searchOffset = 0;
+    $valueLength = strlen($value);
+    while (($start = strpos($value, '{{', $searchOffset)) !== FALSE) {
+      $expressionStart = $start + 2;
+      $quote = NULL;
+      $escaped = FALSE;
+      $end = NULL;
+      for ($i = $expressionStart; $i < $valueLength - 1; $i++) {
+        $character = $value[$i];
+        if ($quote !== NULL) {
+          if ($escaped) {
+            $escaped = FALSE;
+          }
+          elseif ($character === '\\') {
+            $escaped = TRUE;
+          }
+          elseif ($character === $quote) {
+            $quote = NULL;
+          }
+        }
+        elseif ($character === '"' || $character === "'") {
+          $quote = $character;
+        }
+        elseif ($character === '}' && $value[$i + 1] === '}') {
+          $end = $i;
+          break;
+        }
+      }
+
+      if ($end === NULL) {
+        $expression = trim(substr($value, $expressionStart));
+        if (preg_match('/^(?:user|url)\./', $expression)) {
+          throw new \InvalidArgumentException(
+            'Unclosed user or URL token in form structure text.'
+          );
+        }
+        $searchOffset = $expressionStart;
+        continue;
+      }
+
+      $expression = trim(substr(
+        $value,
+        $expressionStart,
+        $end - $expressionStart
+      ));
+      if (preg_match('/^(?:user|url)\./', $expression)) {
+        $tokens[] = [
+          'start' => $start,
+          'end' => $end + 2,
+          'expression' => $expression,
+        ];
+      }
+      $searchOffset = $end + 2;
+    }
+    return $tokens;
+  }
+
+  /**
+   * Checks whether an option key is a permission option.
+   *
+   * @param string $key
+   *   The option key, including any "smpAttr:n|" style control prefix.
+   *
+   * @return bool
+   *   TRUE for "permission" or a control specific "...|permission" key.
+   */
+  private static function isPermissionOption($key) {
+    $key = (string) $key;
+    return $key === 'permission' || substr($key, -11) === '|permission';
+  }
+
+  /**
+   * Rejects new template tokens in a permission option.
+   *
+   * @param mixed $value
+   *   The permission option value, possibly a nested array.
+   *
+   * @throws \InvalidArgumentException
+   *   When a user or URL token is found in the permission option.
+   */
+  private static function assertStaticPermissionOption($value) {
+    if (is_array($value)) {
+      foreach ($value as $item) {
+        self::assertStaticPermissionOption($item);
+      }
+    }
+    elseif (is_string($value) && self::findFormStructureTokens($value)) {
+      throw new \InvalidArgumentException(
+        'The @permission option must be static; '
+        . 'user and URL tokens are not supported.'
+      );
+    }
+  }
+
+  /**
+   * Resolves one supported token expression.
+   *
+   * @param string $expression
+   *   The token expression without its braces.
+   *
+   * @return mixed
+   *   The resolved value, retaining scalar types for whole-value tokens.
+   *
+   * @throws \InvalidArgumentException
+   *   When the expression, filter, default, or supplied value is invalid.
+   * @throws \RuntimeException
+   *   When user field access or hostsite services are unavailable.
+   */
+  private static function resolveFormStructureToken($expression) {
+    self::$formStructureTokenResolved = TRUE;
+    $parts = self::splitFormStructureTokenFilters($expression);
+    $sourcePattern = '/^(user|url)\.([a-zA-Z_][a-zA-Z0-9_]*)$/D';
+    if (!preg_match($sourcePattern, array_shift($parts), $matches)) {
+      throw new \InvalidArgumentException(
+        "Invalid form structure token expression: $expression"
+      );
+    }
+
+    $isSet = FALSE;
+    $value = self::getFormStructureTokenValue($matches[1], $matches[2], $isSet);
+    $hasDefault = FALSE;
+    $hasValidator = FALSE;
+    foreach ($parts as $filter) {
+      if (preg_match('/^default\((.*)\)$/s', $filter, $defaultMatch)) {
+        if ($hasDefault) {
+          throw new \InvalidArgumentException(
+            "The default filter can only be used once in token: $expression"
+          );
+        }
+        if ($hasValidator) {
+          throw new \InvalidArgumentException(
+            'The default filter must precede the validation filter.'
+          );
+        }
+        $hasDefault = TRUE;
+        if (!$isSet) {
+          $value = self::parseFormStructureDefault($defaultMatch[1]);
+          $isSet = TRUE;
+        }
+      }
+      elseif ($filter === 'integer') {
+        if ($hasValidator) {
+          throw new \InvalidArgumentException(
+            "Use only one validation filter in token: $expression"
+          );
+        }
+        $hasValidator = TRUE;
+        if ($isSet) {
+          if (!is_string($value) && !is_int($value)) {
+            throw new \InvalidArgumentException(
+              "Token \"{{ $expression }}\" must resolve to an integer."
+            );
+          }
+          $integerValue = filter_var($value, FILTER_VALIDATE_INT);
+          if ($integerValue === FALSE) {
+            throw new \InvalidArgumentException(
+              "Token \"{{ $expression }}\" must resolve to an integer."
+            );
+          }
+          $value = $integerValue;
+        }
+      }
+      elseif (preg_match('/^regex\((.*)\)$/s', $filter, $regexMatch)) {
+        if ($hasValidator) {
+          throw new \InvalidArgumentException(
+            "Use only one validation filter in token: $expression"
+          );
+        }
+        $hasValidator = TRUE;
+        $pattern = self::parseFormStructureDefault($regexMatch[1]);
+        if (!is_string($pattern)) {
+          throw new \InvalidArgumentException(
+            'The regex filter requires a quoted pattern.'
+          );
+        }
+        $regex = self::compileFormStructureRegex($pattern, $expression);
+        if ($isSet) {
+          if (!is_string($value) || strlen($value) > 256) {
+            throw new \InvalidArgumentException(
+              "Token \"{{ $expression }}\" must resolve to text of at most "
+              . '256 bytes.'
+            );
+          }
+          $matched = preg_match($regex, $value);
+          if ($matched === FALSE) {
+            throw new \InvalidArgumentException(
+              "Regex validation failed for token: $expression"
+            );
+          }
+          if ($matched !== 1) {
+            throw new \InvalidArgumentException(
+              "Text value does not match the pattern in token: $expression"
+            );
+          }
+        }
+      }
+      else {
+        throw new \InvalidArgumentException(
+          "Unsupported filter in form structure token: $expression"
+        );
+      }
+    }
+    if ($matches[1] === 'url' && !$hasValidator) {
+      throw new \InvalidArgumentException(
+        "URL query tokens must use integer or regex validation: "
+        . "{{ $expression }}"
+      );
+    }
+    return $value;
+  }
+
+  /**
+   * Compiles a bounded, full-value PCRE pattern.
+   *
+   * @param string $pattern
+   *   The allowed-text pattern without delimiters.
+   * @param string $expression
+   *   The token expression, used for error reporting.
+   *
+   * @return string
+   *   The compiled regular expression.
+   *
+   * @throws \InvalidArgumentException
+   *   When the pattern is empty, too long, or invalid.
+   */
+  private static function compileFormStructureRegex($pattern, $expression) {
+    if ($pattern === '' || strlen($pattern) > 256
+      || strpos($pattern, '~') !== FALSE) {
+      throw new \InvalidArgumentException(
+        'The regex pattern must be 1 to 256 bytes and cannot contain "~".'
+      );
+    }
+    $regex = '~(*LIMIT_MATCH=10000)(*LIMIT_DEPTH=100)\A(?:'
+      . $pattern
+      . ')\z~u';
+    if (@preg_match($regex, '') === FALSE) {
+      throw new \InvalidArgumentException(
+        "Invalid regex pattern in form structure token: $expression"
+      );
+    }
+    return $regex;
+  }
+
+  /**
+   * Splits a token expression into its source and filters.
+   *
+   * @param string $expression
+   *   The token expression without its braces.
+   *
+   * @return array
+   *   The source path followed by its filters.
+   *
+   * @throws \InvalidArgumentException
+   *   When the expression has unbalanced quotes or parentheses.
+   */
+  private static function splitFormStructureTokenFilters($expression) {
+    $parts = [];
+    $start = 0;
+    $parentheses = 0;
+    $quote = NULL;
+    $escaped = FALSE;
+    $length = strlen($expression);
+    for ($i = 0; $i < $length; $i++) {
+      $character = $expression[$i];
+      if ($quote !== NULL) {
+        if ($escaped) {
+          $escaped = FALSE;
+        }
+        elseif ($character === '\\') {
+          $escaped = TRUE;
+        }
+        elseif ($character === $quote) {
+          $quote = NULL;
+        }
+      }
+      elseif ($character === '"' || $character === "'") {
+        $quote = $character;
+      }
+      elseif ($character === '(') {
+        $parentheses++;
+      }
+      elseif ($character === ')') {
+        $parentheses--;
+        if ($parentheses < 0) {
+          throw new \InvalidArgumentException(
+            "Invalid filter syntax in form structure token: $expression"
+          );
+        }
+      }
+      elseif ($character === '|' && $parentheses === 0) {
+        $parts[] = trim(substr($expression, $start, $i - $start));
+        $start = $i + 1;
+      }
+    }
+    if ($quote !== NULL || $parentheses !== 0 || $escaped) {
+      throw new \InvalidArgumentException(
+        "Invalid filter syntax in form structure token: $expression"
+      );
+    }
+    $parts[] = trim(substr($expression, $start));
+    return $parts;
+  }
+
+  /**
+   * Parses a scalar literal used by the default filter.
+   *
+   * @param string $literal
+   *   The literal argument to the default filter.
+   *
+   * @return mixed
+   *   The parsed scalar value.
+   *
+   * @throws \InvalidArgumentException
+   *   When the literal is not a supported scalar value.
+   */
+  private static function parseFormStructureDefault($literal) {
+    $literal = trim($literal);
+    if (strlen($literal) >= 2 && $literal[0] === '"'
+      && substr($literal, -1) === '"') {
+      $value = json_decode($literal, TRUE);
+      if (json_last_error() !== JSON_ERROR_NONE || !is_string($value)) {
+        throw new \InvalidArgumentException(
+          'The default filter requires a valid scalar literal.'
+        );
+      }
+      return $value;
+    }
+    if (strlen($literal) >= 2 && $literal[0] === "'"
+      && substr($literal, -1) === "'") {
+      $content = substr($literal, 1, -1);
+      $value = '';
+      for ($i = 0; $i < strlen($content); $i++) {
+        if ($content[$i] === '\\') {
+          $i++;
+          if ($i >= strlen($content)
+            || ($content[$i] !== '\\' && $content[$i] !== "'")) {
+            throw new \InvalidArgumentException(
+              'The default filter contains an invalid string escape.'
+            );
+          }
+        }
+        $value .= $content[$i];
+      }
+      return $value;
+    }
+    if ($literal === 'true') {
+      return TRUE;
+    }
+    if ($literal === 'false') {
+      return FALSE;
+    }
+    if ($literal === 'null') {
+      return NULL;
+    }
+    $numberPattern = '/^-?(?:0|[1-9][0-9]*)'
+      . '(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/D';
+    if (preg_match($numberPattern, $literal)) {
+      if (strpos($literal, '.') !== FALSE || stripos($literal, 'e') !== FALSE) {
+        return (float) $literal;
+      }
+      $value = filter_var($literal, FILTER_VALIDATE_INT);
+      if ($value !== FALSE) {
+        return $value;
+      }
+    }
+    throw new \InvalidArgumentException(
+      'The default filter requires a valid scalar literal.'
+    );
+  }
+
+  /**
+   * Gets a token value from the current user or request query.
+   *
+   * @param string $source
+   *   The token source, either "user" or "url".
+   * @param string $key
+   *   The user field name or URL query parameter name.
+   * @param bool $isSet
+   *   Set to TRUE when the source has a value, including an empty scalar.
+   *
+   * @return mixed
+   *   The source value, or NULL when it is missing.
+   *
+   * @throws \InvalidArgumentException
+   *   When a URL query value is not scalar or a user field is invalid.
+   * @throws \RuntimeException
+   *   When the hostsite user field helper is unavailable.
+   */
+  private static function getFormStructureTokenValue($source, $key, &$isSet) {
+    $isSet = FALSE;
+    if ($source === 'url') {
+      $query = $_GET;
+      if (!array_key_exists($key, $query)) {
+        return NULL;
+      }
+      $isSet = TRUE;
+      $value = $query[$key];
+      if (!is_scalar($value) && $value !== NULL) {
+        throw new \InvalidArgumentException(
+          "URL query value for token \"url.$key\" must be a scalar."
+        );
+      }
+      return $value;
+    }
+
+    $userFields = [
+      'id' => 'id',
+      'uid' => 'id',
+      'name' => 'name',
+      'email' => 'mail',
+      'mail' => 'mail',
+      'language' => 'language',
+    ];
+    if (isset($userFields[$key])) {
+      if (!function_exists('hostsite_get_user_field')) {
+        throw new \RuntimeException(
+          'User tokens require hostsite_get_user_field().'
+        );
+      }
+      $value = hostsite_get_user_field($userFields[$key], NULL);
+      $isSet = $value !== NULL;
+      if ($isSet && !is_scalar($value)) {
+        throw new \InvalidArgumentException(
+          "User token \"user.$key\" must resolve to a scalar value."
+        );
+      }
+      return $value;
+    }
+
+    $fieldName = (substr($key, 0, 6) === 'field_' ? $key : 'field_' . $key);
+    if (!preg_match('/^field_[a-z0-9_]+$/D', $fieldName)) {
+      throw new \InvalidArgumentException(
+        "Invalid user field in form structure token: user.$key"
+      );
+    }
+    if (!function_exists('hostsite_get_user_field')) {
+      throw new \RuntimeException(
+        'User tokens require hostsite_get_user_field().'
+      );
+    }
+    $notFound = new \stdClass();
+    $value = hostsite_get_user_field($fieldName, $notFound);
+    if ($value === $notFound) {
+      throw new \InvalidArgumentException(
+        "Unknown user field in form structure token: user.$key"
+      );
+    }
+    $isSet = $value !== NULL && $value !== FALSE;
+    if ($isSet && !is_scalar($value)) {
+      throw new \InvalidArgumentException(
+        "User field \"user.$key\" must resolve to a scalar value."
+      );
+    }
+    return $isSet ? $value : NULL;
+  }
+
+  /**
+   * Replaces tokens only in options supplied by the form structure.
+   *
+   * @param array $options
+   *   The control options after user overrides have been merged.
+   * @param array $formStructureOptionKeys
+   *   Keys whose values originated in the form structure.
+   * @param array $controlOverrides
+   *   Options supplied by control overrides, which must not be changed.
+   *
+   * @return array
+   *   The options with form structure tokens replaced.
+   *
+   * @throws \InvalidArgumentException
+   *   When a recognized token is invalid or its value cannot be converted.
+   * @throws \RuntimeException
+   *   When user field access or hostsite services are unavailable.
+   */
+  private static function replaceFormStructureOptionTokens(
+    $options,
+    $formStructureOptionKeys,
+    $controlOverrides = []
+  ) {
+    foreach (array_keys($formStructureOptionKeys) as $key) {
+      if (!self::isPermissionOption($key) && array_key_exists($key, $options)
+        && !array_key_exists($key, $controlOverrides)) {
+        $options[$key] = self::replaceFormStructureTokens($options[$key]);
+      }
+    }
+    return $options;
+  }
+
+  /**
+   * Converts a resolved token value for interpolation into a larger string.
+   *
+   * @param mixed $value
+   *   The resolved token value.
+   * @param string $token
+   *   The original token, for error reporting.
+   *
+   * @return string
+   *   The token value converted to a string.
+   *
+   * @throws \InvalidArgumentException
+   *   When the value is not scalar.
+   */
+  private static function formStructureTokenToString($value, $token) {
+    if ($value === NULL || $value === FALSE) {
+      return '';
+    }
+    if ($value === TRUE) {
+      return '1';
+    }
+    if (is_scalar($value)) {
+      return (string) $value;
+    }
+    throw new \InvalidArgumentException(
+      "Token \"$token\" must resolve to a scalar value."
+    );
   }
 
   protected static function get_tab_content($auth, $args, $tab, $tabContent, $tabalias, &$attributes, &$hasControls) {
@@ -691,7 +1253,8 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
       $component = trim($tabContent[$i]);
       if (preg_match('/\A\?[^�]*\?\z/', $component) === 1) {
         // Component surrounded by ? so represents a help text.
-        $helpText = substr($component, 1, -1);
+        $helpText = self::replaceFormStructureTokens(substr($component, 1, -1));
+        $helpText = self::formStructureTokenToString($helpText, $component);
         $html .= str_replace('{message}', lang::get($helpText), $indicia_templates['messageBox']);
       }
       elseif (preg_match('/\A\[[^�]*\]\z/', $component) === 1) {
@@ -701,6 +1264,8 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
         $options = [
           'nid' => self::$nid,
         ];
+        $formStructureOptionKeys = [];
+        $defaultFromUrl = FALSE;
         while ($i < count($tabContent) - 1 && substr($tabContent[$i + 1], 0, 1) === '@' || trim($tabContent[$i]) === '') {
           $i++;
           // Ignore empty lines or lines which don't have key/value pairing.
@@ -728,23 +1293,34 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
             // $_GET.
             if ($option[0] === 'urlParam' && isset($_GET[$option[1]])) {
               $options['default'] = $_GET[$option[1]];
+              // The request value must never be treated as form structure.
+              $defaultFromUrl = TRUE;
             }
             // Label and helpText should both get translated.
             if (preg_match('/^([a-z]{3}Attr:\d+\|)?label$/', $option[0])) {
               $options[$option[0]] = lang::get($options[$option[0]]);
             }
+            if ($option[0] === 'default') {
+              $defaultFromUrl = FALSE;
+            }
+            $formStructureOptionKeys[$option[0]] = TRUE;
           }
         }
-        // Make sure we swap replacement tokens in option values e.g. {user_id}.
-        // Recursive as options array can be nested with further arrays. We
-        // pass FALSE to avoid replacing [permissions] as they clash with
-        // replacements such as Elasticsearch fields in dataGrid actions.
-        $options = self::apply_user_replacements_recursive($options, FALSE);
+        if ($defaultFromUrl) {
+          unset($formStructureOptionKeys['default']);
+        }
+        foreach (array_keys($formStructureOptionKeys) as $optionKey) {
+          if (self::isPermissionOption($optionKey)) {
+            self::assertStaticPermissionOption($options[$optionKey]);
+          }
+        }
         // If @permission specified as an option, then check that the user has
         // access to this control.
-        if (!empty($options['permission'])) {
+        $permission = $options['permission'] ?? NULL;
+        if (!empty($permission)) {
           // @hideIfHasPermission=true reverses the permissions check.
-          if (empty($options['hideIfHasPermission']) !== hostsite_user_has_permission($options['permission'])) {
+          if (empty($options['hideIfHasPermission'])
+            !== hostsite_user_has_permission($permission)) {
             continue;
           }
         }
@@ -755,14 +1331,22 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
           $options['caching'] = empty($options['caching']) ? TRUE : $options['caching'];
           $options['cachetimeout'] = empty($options['cachetimeout']) ? HIGH_VOLUME_CONTROL_CACHE_TIMEOUT : $options['cachetimeout'];
         }
+        $controlOverrides = [];
         // Allow user settings to override the control - see
         // iform_user_ui_options.module.
         if (isset(data_entry_helper::$data['structureControlOverrides']) && !empty(data_entry_helper::$data['structureControlOverrides'][$component])) {
-          $options = array_merge($options, data_entry_helper::$data['structureControlOverrides'][$component]);
+          $controlOverrides =
+            data_entry_helper::$data['structureControlOverrides'][$component];
+          $options = array_merge($options, $controlOverrides);
         }
         if (count($parts) === 1 && method_exists(self::$called_class, $method)) {
           // Outputs a control for which a specific output function has been
           // written.
+          $options = self::replaceFormStructureOptionTokens(
+            $options,
+            $formStructureOptionKeys,
+            $controlOverrides
+          );
           $html .= call_user_func([self::$called_class, $method], $auth, $args, $tabalias, array_merge(['extraParams' => $auth['read']], $options));
           $hasControls = TRUE;
         }
@@ -783,6 +1367,11 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
           }
 
           if (method_exists("extension_$parts[0]", $parts[1])) {
+            $options = self::replaceFormStructureOptionTokens(
+              $options,
+              $formStructureOptionKeys,
+              $controlOverrides
+            );
             if (!empty($options['fieldname'])) {
               // If reloading an existing attribute, set the default and
               // fieldname to contain the value ID.
@@ -856,6 +1445,12 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
           foreach ($options as $key => &$value) {
             $value = apply_user_replacements($value);
           }
+          unset($value);
+          $options = self::replaceFormStructureOptionTokens(
+            $options,
+            $formStructureOptionKeys,
+            $controlOverrides
+          );
           if ($attribKey !== FALSE) {
             // A smpAttr control.
             $html .= data_entry_helper::outputAttribute($attributes[$attribKey], $options);
@@ -897,15 +1492,30 @@ $('#" . data_entry_helper::$validated_form_id . "').submit(function() {
               if ($optionId[1] === 'extraParams') {
                 $value = array_merge($defAttrOptions['extraParams'], (array) $value);
               }
-              $attrSpecificOptions[$optionId[0]][$optionId[1]] = apply_user_replacements($value);
+              $value = apply_user_replacements($value);
+              if (!self::isPermissionOption($option)
+                && isset($formStructureOptionKeys[$option])
+                && !array_key_exists($option, $controlOverrides)) {
+                $value = self::replaceFormStructureTokens($value);
+              }
+              $attrSpecificOptions[$optionId[0]][$optionId[1]] = $value;
             }
             else {
               // Found an option like @option=value
+              if (!self::isPermissionOption($option)
+                && isset($formStructureOptionKeys[$option])
+                && !array_key_exists($option, $controlOverrides)) {
+                $value = self::replaceFormStructureTokens($value);
+              }
               $attrGenericOptions = array_merge($attrGenericOptions, [$option => $value]);
             }
           }
+          $attributeOptions = array_merge(
+            $attrGenericOptions,
+            $attrSpecificOptions
+          );
           $attrHtml = get_attribute_html($attributes, $args, $defAttrOptions, $tab,
-            array_merge($attrGenericOptions, $attrSpecificOptions));
+            $attributeOptions);
           if (!empty($attrHtml)) {
             $hasControls = TRUE;
           }
