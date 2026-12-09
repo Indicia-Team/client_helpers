@@ -122,8 +122,6 @@ function get_options_array_with_user_data($listData) {
  *
  * @param string $original
  *   Options text.
- * @param bool $replacePermissions
- *   Whether to replace permission tokens. Defaults to TRUE.
  *
  * @return string
  *   The options text with user data replacements applied.
@@ -155,10 +153,6 @@ function apply_user_replacements($original, $replacePermissions = TRUE) {
       $parts = explode(':', $fieldName);
       $fieldName = $parts[0];
       $objectField = count($parts) > 1 ? $parts[1] : 'tid';
-      if (!hostsite_is_user_field($fieldName)) {
-        // Dont't replace irrelevant fields.
-        continue;
-      }
       $value = hostsite_get_user_field($fieldName);
       if ($value) {
         // Unserialise the data if it is serialised, e.g. when using
@@ -187,12 +181,10 @@ function apply_user_replacements($original, $replacePermissions = TRUE) {
     }
   }
   // Look for any permission replacements.
-  if ($replacePermissions) {
-    if (preg_match_all('/\[([a-zA-Z0-9\-_ ]+)\]/', $text, $matches)) {
-      foreach ($matches[1] as $permission) {
-        $value = hostsite_user_has_permission($permission) ? '1' : '0';
-        $text = str_replace("[$permission]", $value, $text);
-      }
+  if (preg_match_all('/\[([a-zA-Z0-9\-_ ]+)\]/', $text, $matches)) {
+    foreach ($matches[1] as $permission) {
+      $value = hostsite_user_has_permission($permission) ? '1' : '0';
+      $text = str_replace("[$permission]", $value, $text);
     }
   }
   // Convert booleans to true booleans.
