@@ -152,17 +152,37 @@ class extension_pantheon {
    */
   public static function button_links($auth, $args, $tabalias, $options, $path) {
     global $indicia_templates;
+    $params = [];
+    if (!empty($_GET['dynamic-sample_id'])) {
+      $params['dynamic-sample_id'] = $_GET['dynamic-sample_id'];
+    }
+    if (!empty($_GET['dynamic-sample_type'])) {
+      $params['dynamic-sample_type'] = $_GET['dynamic-sample_type'];
+    }
+    // Utility function for building the URL.
+    $appendParams = static function ($url) use ($params) {
+      if (empty($params)) {
+        return htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+      }
+      return htmlspecialchars(
+        $url . '?' . http_build_query($params),
+        ENT_QUOTES,
+        'UTF-8'
+      );
+    };
     $r = '';
     if (!empty($options['extras'])) {
       $r .= '<ul class="button-links extras">';
       foreach ($options['extras'] as $extra) {
-        $r .= "<li><a id=\"isis-link\" class=\"$indicia_templates[buttonHighlightedClass]\" href=\"" . hostsite_get_url($extra['link']) . '">' . $extra['label'] . '</a></li>';
+        $url = $appendParams(hostsite_get_url($extra['link']));
+        $r .= "<li><a id=\"isis-link\" class=\"$indicia_templates[buttonHighlightedClass]\" href=\"$url\">" . $extra['label'] . '</a></li>';
       }
       $r .= '</ul>';
     }
     $r .= '<ul class="button-links">';
     if (!empty($options['back'])) {
-      $r .= "<li><a id=\"summary-link\" class=\"$indicia_templates[buttonHighlightedClass]\" href=\"" . hostsite_get_url('summary') . '">Back to Summary</a></li>';
+      $url = $appendParams(hostsite_get_url('summary'));
+      $r .= "<li><a id=\"summary-link\" class=\"$indicia_templates[buttonHighlightedClass]\" href=\"$url\">Back to Summary</a></li>";
     }
     $urls = [
       'speciesForSample' => hostsite_get_url('species-for-sample'),
@@ -173,14 +193,23 @@ class extension_pantheon {
       'associations' => hostsite_get_url('associations'),
       'combinedSummary' => hostsite_get_url('combined-summary'),
     ];
+    foreach ($urls as $key => $url) {
+      $urls[$key] = $appendParams($url);
+    }
+    $buttonAttrs = [];
+    foreach ($urls as $key => $url) {
+      $buttonAttrs[$key] = empty($params['dynamic-sample_id'])
+        ? 'aria-disabled="true" tabindex="-1"'
+        : 'href="' . $url . '"';
+    }
     $r .= <<<HTML
-<li><a id="species-link" class="$indicia_templates[buttonHighlightedClass]" href="$urls[speciesForSample]">Species list</a></li>
-<li><a id="guilds-link" class="$indicia_templates[buttonHighlightedClass]" href="$urls[ecologicalGuilds]">Feeding guilds</a></li>
-<li><a id="habitats-resources-link" class="$indicia_templates[buttonHighlightedClass]" href="$urls[habitatsResources]">Habitats &amp; resources</a></li>
-<li><a id="habitats-resources-link" class="$indicia_templates[buttonHighlightedClass]" href="$urls[assemblages]">Assemblages</a></li>
-<li><a id="horus-link" class="$indicia_templates[buttonHighlightedClass]" href="$urls[scores]">Habitat scores</a></li>
-<li><a id="associations-link" class="$indicia_templates[buttonHighlightedClass]" href="$urls[associations]">Associations</a></li>
-<li><a id="combined-summary" class="$indicia_templates[buttonHighlightedClass]" href="$urls[combinedSummary]">Combined summary</a></li>
+<li><a id="species-link" class="$indicia_templates[buttonHighlightedClass]" $buttonAttrs[speciesForSample]>Species list</a></li>
+<li><a id="guilds-link" class="$indicia_templates[buttonHighlightedClass]" $buttonAttrs[ecologicalGuilds]>Feeding guilds</a></li>
+<li><a id="habitats-resources-link" class="$indicia_templates[buttonHighlightedClass]" $buttonAttrs[habitatsResources]>Habitats &amp; resources</a></li>
+<li><a id="habitats-resources-link" class="$indicia_templates[buttonHighlightedClass]" $buttonAttrs[assemblages]>Assemblages</a></li>
+<li><a id="horus-link" class="$indicia_templates[buttonHighlightedClass]" $buttonAttrs[scores]>Habitat scores</a></li>
+<li><a id="associations-link" class="$indicia_templates[buttonHighlightedClass]" $buttonAttrs[associations]>Associations</a></li>
+<li><a id="combined-summary" class="$indicia_templates[buttonHighlightedClass]" $buttonAttrs[combinedSummary]>Combined summary</a></li>
 </ul>
 HTML;
     return $r;

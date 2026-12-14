@@ -95,37 +95,6 @@
 }(jQuery));
 
 jQuery(document).ready(function ($) {
-  var typeParam;
-
-  // retrieve a query string parameter
-  function getParameterByName(name) {
-    var regex;
-    var results;
-    var searchname = name;
-    // special case - dynamic-sample_id can be provided as params table=sample&id=...
-    if (name === 'dynamic-sample_id' && location.search.match(/table=sample/)) {
-      searchname = 'id';
-    }
-    searchname = searchname.replace(/[\[]/, '\\[').replace(/[\]]/, '\\]');
-    regex = new RegExp('[\\?&]' + searchname + '=([^&#]*)');
-    results = regex.exec(location.search);
-    return results === null ? '' : decodeURIComponent(results[1].replace(/\+/g, ' '));
-  }
-
-  typeParam = getParameterByName('dynamic-sample_type');
-
-  // Fix up all pantheon links
-  $.each($('.button-links a, .buttons-list a'), function () {
-    // grab the URL, excluding the query parameters, but including the ?q= if dirty URLs under D7.
-    var join = ($(this).attr('href').match(/\?/)) ? '&' : '?';
-    var parts = $(this).attr('href').split(join);
-    var href = parts[0] + join + 'dynamic-sample_id=' + getParameterByName('dynamic-sample_id');
-    if (typeParam) {
-      href += '&dynamic-sample_type=' + typeParam;
-    }
-    $(this).attr('href', href);
-  });
-
   // Trim function for dashes.
   function dashTrim(str) {
     let start = 0;
