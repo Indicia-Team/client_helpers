@@ -414,6 +414,7 @@ class ElasticsearchReportHelper {
           'noClassifierInfoAvailable' => 'No image classifier information is available for this record.',
           'probability' => 'Probability',
           'suggestionClassifierChosen' => 'Classifier suggestion',
+          'suggestionHumanAndClassifierChosen' => 'Human and classifier agree',
           'suggestionHumanChosen' => 'Human chosen',
           'suggestionNotChosen' => 'Classifier alternative',
         ]);
@@ -2444,6 +2445,7 @@ HTML;
       'queryCommentTabUserIsNotNotified' => 'Although you can add a comment, sending the query as an email is preferred as the recorder does not check their notifications.',
       'queryInMultiselectMode' => 'As you are in multi-select mode, email facilities cannot be used and queries can only be added as comments to the record.',
       'recordRedetermined' => 'This record has been redetermined.',
+      'classifierTaxonLookupError' => 'Could not load the suggested taxon from the classifier. Please search for and select the taxon manually.',
       'redetErrorMsg' => 'An error occurred on the server when redetermining the records.',
       'redetPartialListInfo' => 'This record was originally input using a taxon checklist which may not be a complete list of all species. If you cannot find the species you wish to redetermine it to using the search box below, then please tick the "Search all species" checkbox and try again.',
       'requestManualEmail' => 'The webserver is not correctly configured to send emails. Please send the following email using your email client:',
