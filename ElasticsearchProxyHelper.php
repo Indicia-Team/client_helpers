@@ -1419,12 +1419,35 @@ class ElasticsearchProxyHelper {
   private static function tidyQueryString($value) {
     $strippedCharacters = '';
     // Strip unpaired double quotes.
-    if (substr_count($value, '"') % 2 !== 0) {
+    $stripQuotes = substr_count($value, '"') % 2 !== 0;
+    if ($stripQuotes) {
       $strippedCharacters .= '"';
     }
-    // Strip brackets unless all paired.
-    preg_match_all('/\(.*?\)/', $value, $matches);
-    if (substr_count($value, '(') !== count($matches)) {
+    // Check grouping depth, ignoring escaped characters and quoted literals.
+    $depth = 0;
+    $quoted = FALSE;
+    $length = strlen($value);
+    for ($i = 0; $i < $length; $i++) {
+      $character = $value[$i];
+      if ($character === '\\') {
+        $i++;
+      }
+      elseif ($character === '"' && !$stripQuotes) {
+        $quoted = !$quoted;
+      }
+      elseif (!$quoted) {
+        if ($character === '(') {
+          $depth++;
+        }
+        elseif ($character === ')') {
+          $depth--;
+          if ($depth < 0) {
+            break;
+          }
+        }
+      }
+    }
+    if ($depth !== 0) {
       $strippedCharacters .= '\(\)';
     }
     // Strip []{} unless only use is field:[x TO y] (square bracket or curly
@@ -1442,7 +1465,7 @@ class ElasticsearchProxyHelper {
       $value = preg_replace('/[' . $strippedCharacters . ']/', '', $value);
     }
     return $value;
-}
+  }
 
   /**
    * Applies an option from the [permissionFilters] control.
